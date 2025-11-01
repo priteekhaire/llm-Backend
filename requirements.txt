@@ -7,3 +7,4 @@ drf-spectacular==0.28.0
 PyJWT==2.8.0
 uvicorn
 gunicorn
+whitenoise
