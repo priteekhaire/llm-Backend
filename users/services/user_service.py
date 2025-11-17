@@ -182,3 +182,43 @@ class UserService:
             'company_name': company_user.company.company_name,
             'role_identifier': company_user.role.identifier if company_user.role else None
         }
+    
+    @staticmethod
+    async def login_superadmin(email, password):
+        """
+        Authenticate superadmin user and generate JWT token
+        Superadmin can access everything without requiring company-user relationship
+        
+        Args:
+            email: User's email
+            password: User's password
+        
+        Returns:
+            dict: Dictionary containing token and role_identifier
+        
+        Raises:
+            ValueError: If authentication fails or user is not a superadmin
+        """
+            # Authenticate user using repository with role relationship loaded
+        user = await UserRepository.authenticateWithRole(email, password)
+        if not user:
+            raise ValueError("Invalid email or password")
+        
+        if not user.is_active:
+            raise ValueError("User account is disabled")
+        
+        # Check if user has superadmin role directly (not through CompanyUser)
+        if not user.role:
+            raise ValueError("User does not have a role assigned")
+        
+        # Verify role identifier is "superadmin"
+        if user.role.identifier != "superadmin":
+            raise ValueError("Access denied. This endpoint is only for superadmin users.")
+        
+        # Generate JWT token (need to wrap with sync_to_async)
+        token = await sync_to_async(JWTUtils.generate_access_token)(user)
+        
+        return {
+            'token': token,
+            'role_identifier': user.role.identifier
+        }

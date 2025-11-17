@@ -56,6 +56,31 @@ class UserRepository:
     
     @staticmethod
     @sync_to_async
+    def getByIdWithRole(id):
+        """Get user by ID with role relationship loaded"""
+        try:
+            return User.objects.select_related('role').get(id=id)
+        except User.DoesNotExist:
+            return None
+    
+    @staticmethod
+    @sync_to_async
+    def authenticateWithRole(email, password):
+        """Authenticate user by email and password, returning user with role relationship loaded"""
+        # Get user by email first
+        try:
+            user_obj = User.objects.get(email=email)
+            # Then authenticate with username and password
+            user = django_authenticate(username=user_obj.username, password=password)
+            if user:
+                # Refetch user with role relationship to avoid async issues
+                return User.objects.select_related('role').get(id=user.id)
+            return None
+        except User.DoesNotExist:
+            return None
+    
+    @staticmethod
+    @sync_to_async
     def create(**kwargs):
         """Create a new user"""
         return User.objects.create(**kwargs)
