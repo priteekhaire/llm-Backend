@@ -1,87 +1,22 @@
 import json
-from drf_spectacular.utils import extend_schema
 from django.http import HttpRequest
-from common.utils import APIResponse, jwt_auth_required
+from common.utils import APIResponse, jwt_auth_required, role_required, http_method_required, UserRole
 from address.services import AddressService
 from address.serializers import (
     AddressCreateSerializer,
     AddressUpdateSerializer,
-    AddressDetailResponseSerializer,
-    AddressListResponseSerializer,
-    AddressCreateResponseSerializer
+    AddressDataSerializer
 )
 
 
 def serialize_address(address):
-    """Helper function to serialize address object to dict"""
-    return {
-        'uuid': str(address.uuid),
-        'address_type': address.address_type,
-        'address_title': address.address_title,
-        'name': address.name,
-        'forename': address.forename,
-        'street_or_number': address.street_or_number,
-        'district': address.district,
-        'country': {
-            'uuid': str(address.country.uuid) if address.country else None,
-            'name': address.country.name if address.country else None,
-        } if address.country else None,
-        'state': {
-            'uuid': str(address.state.uuid) if address.state else None,
-            'name': address.state.name if address.state else None,
-        } if address.state else None,
-        'status': address.status,
-        'processing_indicator_1': address.processing_indicator_1,
-        'processing_indicator_2': address.processing_indicator_2,
-        'processing_indicator_3': address.processing_indicator_3,
-        'processing_indicator_4': address.processing_indicator_4,
-        'telephone_prefix': address.telephone_prefix,
-        'telephone_number': address.telephone_number,
-        'fax_prefix': address.fax_prefix,
-        'fax_number': address.fax_number,
-        'mobile_prefix': address.mobile_prefix,
-        'mobile_number': address.mobile_number,
-        'is_active': address.is_active,
-        'created_at': address.created_at.isoformat() if address.created_at else None,
-        'updated_at': address.updated_at.isoformat() if address.updated_at else None,
-    }
+    """Helper function to serialize address object using AddressDataSerializer"""
+    serializer = AddressDataSerializer()
+    return serializer.to_representation(address)
 
 
-@extend_schema(
-    tags=['Address'],
-    summary='Create address',
-    description='Create a new address',
-    request=AddressCreateSerializer,
-    responses={
-        201: AddressCreateResponseSerializer,
-        400: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
+@http_method_required(['POST'])
 async def create_address(request: HttpRequest):
     """
     Async view to create a new address
@@ -136,40 +71,8 @@ async def create_address(request: HttpRequest):
         )
 
 
-@extend_schema(
-    tags=['Address'],
-    summary='Get address detail',
-    description='Get address details by UUID',
-    responses={
-        200: AddressDetailResponseSerializer,
-        404: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
+@http_method_required(['GET'])
 async def get_address_detail(request: HttpRequest, uuid: str):
     """
     Async view to get address details by UUID
@@ -209,32 +112,9 @@ async def get_address_detail(request: HttpRequest, uuid: str):
         )
 
 
-@extend_schema(
-    tags=['Address'],
-    summary='List addresses',
-    description='Get list of all addresses for the company',
-    responses={
-        200: AddressListResponseSerializer,
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
+@role_required([UserRole.ADMIN, UserRole.SUPERADMIN])
+@http_method_required(['GET'])
 async def list_addresses(request: HttpRequest):
     """
     Async view to get list of all addresses for the company
@@ -263,49 +143,8 @@ async def list_addresses(request: HttpRequest):
         )
 
 
-@extend_schema(
-    tags=['Address'],
-    summary='Update address',
-    description='Update address by UUID',
-    request=AddressUpdateSerializer,
-    responses={
-        200: AddressDetailResponseSerializer,
-        400: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        404: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
+@http_method_required(['PUT', 'PATCH'])
 async def update_address(request: HttpRequest, uuid: str):
     """
     Async view to update address by UUID
@@ -367,55 +206,8 @@ async def update_address(request: HttpRequest, uuid: str):
         )
 
 
-@extend_schema(
-    tags=['Address'],
-    summary='Delete address',
-    description='Delete address by UUID',
-    responses={
-        200: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        400: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        404: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
+@http_method_required(['DELETE'])
 async def delete_address(request: HttpRequest, uuid: str):
     """
     Async view to delete address by UUID

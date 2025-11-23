@@ -75,6 +75,45 @@ class AddressDataSerializer(serializers.Serializer):
     created_at = serializers.CharField(required=False, allow_null=True)
     updated_at = serializers.CharField(required=False, allow_null=True)
 
+    def to_representation(self, instance):
+        """Convert model instance or dict to serializer representation"""
+        if hasattr(instance, 'uuid'):
+            # It's a model instance
+            return {
+                'uuid': str(instance.uuid),
+                'address_type': instance.address_type,
+                'address_title': instance.address_title,
+                'name': instance.name,
+                'forename': instance.forename,
+                'street_or_number': instance.street_or_number,
+                'district': instance.district,
+                'country': {
+                    'uuid': str(instance.country.uuid) if instance.country else None,
+                    'name': instance.country.name if instance.country else None,
+                } if instance.country else None,
+                'state': {
+                    'uuid': str(instance.state.uuid) if instance.state else None,
+                    'name': instance.state.name if instance.state else None,
+                } if instance.state else None,
+                'status': instance.status,
+                'processing_indicator_1': instance.processing_indicator_1,
+                'processing_indicator_2': instance.processing_indicator_2,
+                'processing_indicator_3': instance.processing_indicator_3,
+                'processing_indicator_4': instance.processing_indicator_4,
+                'telephone_prefix': instance.telephone_prefix,
+                'telephone_number': instance.telephone_number,
+                'fax_prefix': instance.fax_prefix,
+                'fax_number': instance.fax_number,
+                'mobile_prefix': instance.mobile_prefix,
+                'mobile_number': instance.mobile_number,
+                'is_active': instance.is_active,
+                'created_at': instance.created_at.isoformat() if instance.created_at else None,
+                'updated_at': instance.updated_at.isoformat() if instance.updated_at else None,
+            }
+        else:
+            # It's already a dict, use parent implementation
+            return super().to_representation(instance)
+
 
 class AddressDetailResponseSerializer(serializers.Serializer):
     """Response serializer for address detail endpoint"""

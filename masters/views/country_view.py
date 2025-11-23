@@ -1,27 +1,9 @@
-from drf_spectacular.utils import extend_schema
 from django.http import HttpRequest
-from common.utils import APIResponse
+from common.utils import APIResponse, http_method_required
 from masters.services import CountryService
-from masters.serializers import CountriesListResponseSerializer
 
 
-@extend_schema(
-    tags=['Masters'],
-    summary='Get countries list',
-    description='Retrieve list of all countries (Public API)',
-    responses={
-        200: CountriesListResponseSerializer,
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
+@http_method_required(['GET'])
 async def get_countries(request: HttpRequest):
     """
     Async view to get list of all countries

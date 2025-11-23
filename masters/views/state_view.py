@@ -1,36 +1,9 @@
-from drf_spectacular.utils import extend_schema, OpenApiParameter
 from django.http import HttpRequest
-from common.utils import APIResponse
+from common.utils import APIResponse, http_method_required
 from masters.services import StateService
-from masters.serializers import StatesListResponseSerializer
 
 
-@extend_schema(
-    tags=['Masters'],
-    summary='Get states list by country UUID',
-    description='Retrieve list of states filtered by country UUID (Public API)',
-    parameters=[
-        OpenApiParameter(
-            name='country_uuid',
-            type=str,
-            location=OpenApiParameter.PATH,
-            description='Country UUID',
-            required=True
-        )
-    ],
-    responses={
-        200: StatesListResponseSerializer,
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
+@http_method_required(['GET'])
 async def get_states_by_country_uuid(request: HttpRequest, country_uuid: str):
     """
     Async view to get list of states by country UUID

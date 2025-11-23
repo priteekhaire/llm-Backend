@@ -1,59 +1,11 @@
 import json
-from drf_spectacular.utils import extend_schema
 from django.http import HttpRequest
-from asgiref.sync import sync_to_async
-from common.utils import APIResponse
+from common.utils import APIResponse, http_method_required
 from users.services import UserService
 from users.serializers import LoginSerializer
 
 
-@extend_schema(
-    tags=['Users'],
-    summary='Superadmin login',
-    description='Authenticate superadmin user and generate JWT token. Superadmin can access everything without requiring company-user relationship.',
-    request=LoginSerializer,
-    responses={
-        200: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {
-                    'type': 'object',
-                    'properties': {
-                        'token': {'type': 'string'},
-                        'role_identifier': {'type': 'string'}
-                    }
-                }
-            }
-        },
-        400: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
+@http_method_required(['POST'])
 async def superadmin_login(request: HttpRequest):
     """
     Async view to authenticate superadmin user and generate JWT token
@@ -64,15 +16,10 @@ async def superadmin_login(request: HttpRequest):
         # Parse request body
         body = json.loads(request.body)
         
-        # Validate input data
-        def validate_serializer():
-            serializer = LoginSerializer(data=body)
-            is_valid = serializer.is_valid()
-            return is_valid, serializer.errors if not is_valid else serializer.validated_data
-        
-        is_valid, result_data = await sync_to_async(validate_serializer)()
-        if not is_valid:
-            errors = result_data
+        # Validate request data
+        serializer = LoginSerializer(data=body)
+        if not serializer.is_valid():
+            errors = serializer.errors
             error_message = "Validation failed: " + "; ".join([f"{field}: {', '.join(str(e) for e in err)}" if isinstance(err, list) else f"{field}: {err}" for field, err in errors.items()])
             return APIResponse.error(
                 message=error_message,
@@ -80,7 +27,7 @@ async def superadmin_login(request: HttpRequest):
             )
         
         # Extract validated data
-        validated_data = result_data
+        validated_data = serializer.validated_data
         
         # Call service to login superadmin user
         result = await UserService.login_superadmin(

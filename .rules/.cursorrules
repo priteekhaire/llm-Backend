@@ -1,0 +1,1145 @@
+# Land and Lease Management Backend - Project Architecture & Coding Standards
+
+## Project Overview
+This is a Django-based REST API backend for a Land and Lease Management System. The project follows a layered architecture pattern with async/await support throughout.
+
+## Architecture Pattern
+
+### 1. Layered Architecture (Bottom to Top)
+```
+Models → Repositories → Services → Views → URLs
+```
+
+**Flow:**
+- **Models**: Django ORM models defining database schema
+- **Repositories**: Data access layer with async operations
+- **Services**: Business logic layer
+- **Views**: HTTP request handlers (async functions)
+- **URLs**: URL routing configuration
+
+### 2. Directory Structure Pattern
+
+Each Django app follows this structure:
+```
+app_name/
+├── __init__.py
+├── models/
+│   ├── __init__.py          # Exports all models
+│   ├── model_name.py        # Individual model files
+│   └── ...
+├── repositories/
+│   ├── __init__.py
+│   ├── model_repository.py  # Repository for each model
+│   └── ...
+├── services/
+│   ├── __init__.py
+│   ├── model_service.py     # Service for each model
+│   └── ...
+├── serializers/
+│   ├── __init__.py
+│   ├── model_serializer.py  # Request/Response serializers
+│   └── ...
+├── views/
+│   ├── __init__.py
+│   ├── model_view.py        # View functions for each model
+│   └── ...
+├── urls.py                  # URL routing
+├── admin.py
+├── apps.py
+└── migrations/
+```
+
+## Coding Patterns & Conventions
+
+### 1. Models Pattern
+
+**File Organization:**
+- Models are split into separate files in `models/` directory
+- Each model file contains one model class
+- `models/__init__.py` exports all models for easy import
+
+**Model Structure:**
+```python
+from django.db import models
+import uuid
+
+class ModelName(models.Model):
+    """
+    Docstring describing the model
+    """
+    id = models.AutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    # ... other fields
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        db_table = 'table_name'
+        verbose_name = 'Model Name'
+        verbose_name_plural = 'Model Names'
+    
+    def __str__(self):
+        return self.name_field
+```
+
+**Key Conventions:**
+- Always include `id` (AutoField), `uuid` (UUIDField), `is_active`, `created_at`, `updated_at`
+- Use `db_table` in Meta to specify table name
+- Foreign keys use string references: `'app.Model'` or `'Model'` for same app
+- Use `related_name` for reverse relationships
+
+### 2. Repository Pattern
+
+**Structure:**
+```python
+from asgiref.sync import sync_to_async
+from app.models import ModelName
+
+class ModelRepository:
+    """
+    Repository for ModelName model with async operations
+    """
+    
+    @staticmethod
+    @sync_to_async
+    def getById(id):
+        """Get model by ID"""
+        try:
+            return ModelName.objects.get(id=id)
+        except ModelName.DoesNotExist:
+            return None
+    
+    @staticmethod
+    @sync_to_async
+    def getByUuid(uuid):
+        """Get model by UUID with select_related for foreign keys"""
+        try:
+            return ModelName.objects.select_related('foreign_key_field').get(uuid=uuid)
+        except ModelName.DoesNotExist:
+            return None
+    
+    @staticmethod
+    @sync_to_async
+    def create(**kwargs):
+        """Create a new model instance"""
+        return ModelName.objects.create(**kwargs)
+    
+    @staticmethod
+    @sync_to_async
+    def updateByUuid(uuid, **kwargs):
+        """Update model by UUID"""
+        try:
+            instance = ModelName.objects.select_related('foreign_key').get(uuid=uuid)
+            for key, value in kwargs.items():
+                if value is not None:
+                    setattr(instance, key, value)
+            instance.updated_at = timezone.now()
+            instance.save()
+            # Reload with select_related for async context
+            return ModelName.objects.select_related('foreign_key').get(pk=instance.pk)
+        except ModelName.DoesNotExist:
+            return None
+    
+    @staticmethod
+    @sync_to_async
+    def deleteByUuid(uuid):
+        """Delete model by UUID"""
+        try:
+            instance = ModelName.objects.get(uuid=uuid)
+            instance.delete()
+            return True
+        except ModelName.DoesNotExist:
+            return False
+```
+
+**Key Conventions:**
+- All methods are `@staticmethod` with `@sync_to_async` decorator
+- Methods return `None` or `False` on not found (never raise exceptions)
+- Use `select_related()` for foreign keys when fetching
+- Use `prefetch_related()` for many-to-many or reverse foreign keys
+- Always reload with `select_related()` after update for async context
+- Update `updated_at` timestamp manually in update methods
+
+### 3. Service Pattern
+
+**Structure:**
+```python
+from app.repositories import ModelRepository
+from other_app.repositories import OtherRepository
+
+class ModelService:
+    """
+    Service for Model business logic with async operations
+    """
+    
+    @staticmethod
+    async def get_model_by_uuid(model_uuid, company_id):
+        """Get model by UUID, verifying it belongs to the company"""
+        model = await ModelRepository.getByUuid(model_uuid)
+        if model and model.company_id == company_id:
+            return model
+        return None
+    
+    @staticmethod
+    async def create_model(data, company_id, user_id):
+        """Create a new model with business logic"""
+        # Validate related objects
+        if data.get('related_uuid'):
+            related = await OtherRepository.getByUuid(data['related_uuid'])
+            if not related:
+                raise ValueError(f"Related object with UUID {data['related_uuid']} not found")
+        
+        # Get company and user instances
+        company = await CompanyRepository.getById(company_id)
+        user = await UserRepository.getById(user_id)
+        
+        # Prepare data
+        model_data = {
+            'field1': data.get('field1'),
+            'field2': data.get('field2'),
+            'company': company,
+            'created_by': user,
+            'updated_by': user,
+        }
+        
+        return await ModelRepository.create(**model_data)
+    
+    @staticmethod
+    async def update_model_by_uuid(model_uuid, data, company_id, user_id):
+        """Update model with business logic and validation"""
+        # Verify ownership
+        model = await ModelRepository.getByUuid(model_uuid)
+        if not model:
+            return None
+        if model.company_id != company_id:
+            raise ValueError("Model does not belong to your company")
+        
+        # Convert UUIDs to instances
+        update_data = {}
+        if 'related_uuid' in data:
+            if data['related_uuid']:
+                related = await OtherRepository.getByUuid(data['related_uuid'])
+                if not related:
+                    raise ValueError(f"Related object not found")
+                update_data['related'] = related
+            else:
+                update_data['related'] = None
+        
+        # Map other fields
+        field_mapping = {
+            'field1': 'field1',
+            'field2': 'field2',
+        }
+        for key, field_name in field_mapping.items():
+            if key in data:
+                update_data[field_name] = data[key]
+        
+        # Always update updated_by
+        user = await UserRepository.getById(user_id)
+        update_data['updated_by'] = user
+        
+        return await ModelRepository.updateByUuid(model_uuid, **update_data)
+```
+
+**Key Conventions:**
+- All methods are `@staticmethod` and `async`
+- Business logic validation happens here (not in views)
+- Raise `ValueError` for business rule violations
+- Return `None` for not found (let views handle 404)
+- Always validate related objects exist before creating/updating
+- Always set `updated_by` and `created_by` when applicable
+- Verify company ownership for multi-tenant resources
+
+### 4. View Pattern
+
+**Structure:**
+```python
+import json
+from drf_spectacular.utils import extend_schema
+from django.http import HttpRequest
+from common.utils import APIResponse, jwt_auth_required, http_method_required
+from app.services import ModelService
+from app.serializers import ModelCreateSerializer, ModelDataSerializer
+
+def serialize_model(model):
+    """Helper function to serialize model object to dict"""
+    return {
+        'uuid': str(model.uuid),
+        'field1': model.field1,
+        'field2': model.field2,
+        'related': {
+            'uuid': str(model.related.uuid) if model.related else None,
+            'name': model.related.name if model.related else None,
+        } if model.related else None,
+        'is_active': model.is_active,
+        'created_at': model.created_at.isoformat() if model.created_at else None,
+        'updated_at': model.updated_at.isoformat() if model.updated_at else None,
+    }
+
+@extend_schema(
+    tags=['AppName'],
+    summary='Create model',
+    description='Create a new model',
+    request=ModelCreateSerializer,
+    responses={
+        201: ModelDataSerializer,
+        400: {
+            'type': 'object',
+            'properties': {
+                'success': {'type': 'boolean'},
+                'message': {'type': 'string'},
+                'data': {'type': 'null'}
+            }
+        },
+        401: {
+            'type': 'object',
+            'properties': {
+                'success': {'type': 'boolean'},
+                'message': {'type': 'string'},
+                'data': {'type': 'null'}
+            }
+        },
+        500: {
+            'type': 'object',
+            'properties': {
+                'success': {'type': 'boolean'},
+                'message': {'type': 'string'},
+                'data': {'type': 'null'},
+                'stacktrace': {'type': 'string'}
+            }
+        }
+    }
+)
+@jwt_auth_required
+@http_method_required(['POST'])
+async def create_model(request: HttpRequest):
+    """
+    Async view to create a new model
+    """
+    try:
+        # Get company_id and user_id from auth (set by jwt_auth_required)
+        company_id = request.company_id
+        user_id = request.user_id
+        
+        # Parse request body
+        body = json.loads(request.body)
+        
+        # Validate request data
+        serializer = ModelCreateSerializer(data=body)
+        if not serializer.is_valid():
+            return APIResponse.error(
+                message="Invalid request data",
+                status_code=400
+            )
+        
+        # Call service
+        model = await ModelService.create_model(
+            serializer.validated_data,
+            company_id,
+            user_id
+        )
+        
+        # Serialize response using ModelDataSerializer
+        model_serializer = ModelDataSerializer()
+        model_data = model_serializer.to_representation(model)
+        
+        return APIResponse.success(
+            data=model_data,
+            message="Model created successfully",
+            status_code=201
+        )
+    
+    except ValueError as e:
+        return APIResponse.error(
+            message=str(e),
+            status_code=400
+        )
+    except json.JSONDecodeError:
+        return APIResponse.error(
+            message="Invalid JSON in request body",
+            status_code=400
+        )
+    except Exception as e:
+        return APIResponse.error(
+            message=str(e),
+            status_code=500,
+            exception=e
+        )
+```
+
+**Key Conventions:**
+- All views are `async` functions
+- Use `@extend_schema` for API documentation (drf-spectacular)
+- Use `@jwt_auth_required` decorator for authenticated endpoints
+- Parse JSON body: `body = json.loads(request.body)`
+- Validate with serializers before calling services
+- Use `ItemDataSerializer().to_representation(instance)` for single item responses
+- Handle exceptions: `ValueError` → 400, `json.JSONDecodeError` → 400, general `Exception` → 500
+- Access auth data: `request.company_id`, `request.user_id`, `request.user`, `request.company_user`
+- Return `APIResponse.success()` or `APIResponse.error()`
+
+### 5. Serializer Pattern
+
+**Structure:**
+```python
+from rest_framework import serializers
+
+class ModelCreateSerializer(serializers.Serializer):
+    """Request serializer for creating a model"""
+    field1 = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    field2 = serializers.IntegerField(required=False, allow_null=True)
+    related_uuid = serializers.UUIDField(required=False, allow_null=True)
+    is_active = serializers.BooleanField(required=False, default=True)
+
+class ModelUpdateSerializer(serializers.Serializer):
+    """Request serializer for updating a model"""
+    field1 = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    field2 = serializers.IntegerField(required=False, allow_null=True)
+    related_uuid = serializers.UUIDField(required=False, allow_null=True)
+    is_active = serializers.BooleanField(required=False)
+
+class ModelDataSerializer(serializers.Serializer):
+    """Serializer for model data in response"""
+    uuid = serializers.CharField()
+    field1 = serializers.CharField(required=False, allow_null=True)
+    field2 = serializers.IntegerField(required=False, allow_null=True)
+    related = serializers.DictField(required=False, allow_null=True)
+    is_active = serializers.BooleanField()
+    created_at = serializers.CharField(required=False, allow_null=True)
+    updated_at = serializers.CharField(required=False, allow_null=True)
+    
+    def to_representation(self, instance):
+        """Convert model instance or dict to serializer representation"""
+        if hasattr(instance, 'uuid'):
+            # It's a model instance
+            return {
+                'uuid': str(instance.uuid),
+                'field1': instance.field1,
+                'field2': instance.field2,
+                'related': {
+                    'uuid': str(instance.related.uuid) if instance.related else None,
+                    'name': instance.related.name if instance.related else None,
+                } if instance.related else None,
+                'is_active': instance.is_active,
+                'created_at': instance.created_at.isoformat() if instance.created_at else None,
+                'updated_at': instance.updated_at.isoformat() if instance.updated_at else None,
+            }
+        else:
+            # It's already a dict, use parent implementation
+            return super().to_representation(instance)
+
+class ModelListDataSerializer(serializers.Serializer):
+    """Serializer for model list data with pagination"""
+    models = ModelDataSerializer(many=True)
+    pagination = PaginationDataSerializer()  # For list endpoints with pagination
+
+# Note: Do NOT create ModelResponseSerializer or ModelListResponseSerializer
+# The APIResponse utility handles the success/message/data wrapper for all responses
+# Only create DataSerializer for serializing the actual data object(s)
+```
+
+**Key Conventions:**
+- Separate serializers for Create, Update, Data (for single item), ListData (for list endpoints)
+- Do NOT create ResponseSerializer or ListResponseSerializer - APIResponse handles the wrapper
+- Use `required=False, allow_null=True` for optional fields
+- Use `UUIDField` for UUID inputs
+- Use `DictField` for nested objects in responses
+- Implement `to_representation()` method in DataSerializer to handle model instances
+
+### 6. URL Pattern
+
+**Structure:**
+```python
+from django.urls import path
+from .views import (
+    create_model,
+    get_model_detail,
+    list_models,
+    update_model,
+    delete_model
+)
+
+urlpatterns = [
+    path('', list_models, name='list_models'),
+    path('create/', create_model, name='create_model'),
+    path('<str:uuid>/', get_model_detail, name='get_model_detail'),
+    path('<str:uuid>/update/', update_model, name='update_model'),
+    path('<str:uuid>/delete/', delete_model, name='delete_model'),
+]
+```
+
+**Key Conventions:**
+- RESTful URL patterns
+- Use UUID strings in URLs: `<str:uuid>`
+- Specific routes (like `create/`) must come before generic `<str:uuid>/` patterns
+- Use descriptive `name` parameters for reverse URL lookup
+
+### 7. Authentication Pattern
+
+**JWT Authentication:**
+- Token in `Authorization: Bearer <token>` header
+- `@jwt_auth_required` decorator validates token and sets:
+  - `request.user` - User instance
+  - `request.user_id` - User ID
+  - `request.company_user` - CompanyUser instance
+  - `request.company_id` - Company ID
+  - `request.group_id` - Group ID
+  - `request.role_id` - Role ID
+  - `request.role_identifier` - Role identifier string
+
+**Superadmin Authentication:**
+- Separate endpoint: `/api/v1/users/superadmin/login/`
+- Superadmin users have role identifier "superadmin"
+- Superadmin doesn't require company-user relationship
+
+### 8. API Response Pattern
+
+**Success Response:**
+```python
+APIResponse.success(
+    data={'key': 'value'},  # or None for empty data
+    message="Operation successful",
+    status_code=200  # or 201 for created
+)
+```
+
+**Error Response:**
+```python
+APIResponse.error(
+    message="Error message",
+    status_code=400,  # 400, 401, 403, 404, 500, etc.
+    exception=e  # Optional: for stacktrace in debug mode
+)
+```
+
+**Response Structure:**
+```json
+{
+    "success": true/false,
+    "message": "string",
+    "data": {} or null,
+    "stacktrace": "string"  // only in error responses with exception
+}
+```
+
+### 9. Multi-Tenancy Pattern
+
+**Company-Based Isolation:**
+- All resources belong to a `Company`
+- Users access resources through `CompanyUser` relationship
+- Always verify `company_id` matches in service layer
+- Use `request.company_id` from JWT auth for filtering
+
+**Company-User Relationship:**
+- `CompanyUser` links User to Company with Role
+- One user can belong to multiple companies
+- `is_active` flag on CompanyUser for active company
+- Role is at CompanyUser level (not User level for regular users)
+
+### 10. Error Handling Pattern
+
+**Exception Types:**
+- `ValueError` → Business logic errors → 400 Bad Request
+- `json.JSONDecodeError` → Invalid JSON → 400 Bad Request
+- `DoesNotExist` → Not found → 404 Not Found (handled in repository)
+- General `Exception` → Server errors → 500 Internal Server Error
+
+**Error Messages:**
+- Be specific and user-friendly
+- Include context when helpful (e.g., "Country with UUID {uuid} not found")
+- Don't expose internal implementation details
+
+### 11. Async/Await Pattern
+
+**Rules:**
+- All views are `async` functions
+- All service methods are `async`
+- Repository methods use `@sync_to_async` decorator
+- Use `await` when calling async functions
+- Use `sync_to_async()` wrapper for sync Django ORM operations
+- Always use `select_related()` and `prefetch_related()` to avoid N+1 queries
+
+### 11.1. HTTP Method Validation Decorator
+
+**Pattern:**
+All view functions must use the `@http_method_required` decorator to validate HTTP methods. This decorator ensures that only allowed HTTP methods can access the endpoint.
+
+**Usage:**
+```python
+from common.utils import http_method_required, jwt_auth_required, role_required, UserRole
+
+# POST endpoint
+@jwt_auth_required
+@role_required([UserRole.SUPERADMIN])
+@http_method_required(['POST'])
+async def create_item(request: HttpRequest):
+    pass
+
+# GET endpoint
+@jwt_auth_required
+@http_method_required(['GET'])
+async def list_items(request: HttpRequest):
+    pass
+
+# PUT/PATCH endpoint
+@jwt_auth_required
+@http_method_required(['PUT', 'PATCH'])
+async def update_item(request: HttpRequest, uuid: str):
+    pass
+
+# DELETE endpoint
+@jwt_auth_required
+@http_method_required(['DELETE'])
+async def delete_item(request: HttpRequest, uuid: str):
+    pass
+
+# Public endpoint (no auth required)
+@http_method_required(['POST'])
+async def register_user(request: HttpRequest):
+    pass
+```
+
+**Key Rules:**
+- **Always use `@http_method_required`** on all view functions
+- **Place after `@jwt_auth_required` and `@role_required`** decorators (if used)
+- **Specify allowed methods** as a list: `['POST']`, `['GET']`, `['PUT', 'PATCH']`, `['DELETE']`
+- **Use appropriate HTTP methods:**
+  - `POST` for create operations
+  - `GET` for read/list operations
+  - `PUT` or `PATCH` for update operations
+  - `DELETE` for delete operations
+- **Multiple methods allowed:** Use `['PUT', 'PATCH']` if both are acceptable
+- **Returns 405 Method Not Allowed** if request method doesn't match
+
+**Decorator Order:**
+```python
+@jwt_auth_required          # First: Authentication
+@role_required([...])       # Second: Authorization (if needed)
+@http_method_required([...])  # Third: HTTP method validation
+async def view_function(request: HttpRequest):
+    pass
+```
+
+### 12. Database Query Optimization
+
+**Best Practices:**
+- Always use `select_related()` for ForeignKey relationships
+- Use `prefetch_related()` for ManyToMany or reverse ForeignKey
+- Reload objects with `select_related()` after updates for async context
+- Use `filter()` with appropriate conditions
+- Order results: `.order_by('-created_at')` for newest first
+
+**Accessing Related Data from Multiple Tables (Reverse Foreign Keys):**
+
+When you need to access related data through reverse foreign key relationships (e.g., `User.company_users`), use `prefetch_related()` with `Prefetch` and `select_related()` to optimize queries and avoid N+1 problems.
+
+**Repository Pattern for Reverse Foreign Keys:**
+```python
+from django.db.models import Prefetch
+from app.models import ModelName
+from related_app.models import RelatedModel
+
+@staticmethod
+@sync_to_async
+def getPaginated(page=1, page_size=20, search=None, sort_by=None):
+    """
+    Get paginated items with related data from multiple tables
+    
+    Args:
+        page: Page number (1-indexed)
+        page_size: Number of items per page
+        search: Optional search term
+        sort_by: Optional sort field
+    
+    Returns:
+        tuple: (items_list, total_count)
+    """
+    offset = (page - 1) * page_size
+    
+    # Use select_related for forward ForeignKey relationships
+    # Use prefetch_related with Prefetch for reverse ForeignKey relationships
+    queryset = ModelName.objects.select_related('forward_fk').prefetch_related(
+        Prefetch(
+            'reverse_fk_relationship',  # e.g., 'company_users'
+            queryset=RelatedModel.objects.select_related('nested_fk1', 'nested_fk2')
+            # e.g., CompanyUser.objects.select_related('company', 'company__group')
+        )
+    ).distinct()
+    
+    # Apply filters, search, sorting...
+    if search:
+        queryset = queryset.filter(name_field__icontains=search)
+    
+    order_by = sort_by if sort_by else '-created_at'
+    queryset = queryset.order_by(order_by)
+    
+    total_count = queryset.count()
+    items = list(queryset[offset:offset + page_size])
+    return items, total_count
+```
+
+**Serializer Pattern for Accessing Prefetched Data:**
+```python
+from rest_framework import serializers
+
+class ItemDataSerializer(serializers.Serializer):
+    """Serializer for item data with related objects from prefetched cache"""
+    uuid = serializers.CharField()
+    name = serializers.CharField()
+    related_field = serializers.CharField(required=False, allow_null=True)
+    nested_field = serializers.CharField(required=False, allow_null=True)
+    
+    def to_representation(self, instance):
+        """Convert model instance to serializer representation"""
+        if hasattr(instance, 'uuid'):
+            # It's a model instance
+            
+            # CRITICAL: Access prefetched data from cache to avoid async database queries
+            # NEVER use .all(), .first(), or other queryset methods in async contexts
+            related_object = None
+            
+            # Check if prefetched objects are available in cache
+            if hasattr(instance, '_prefetched_objects_cache') and 'reverse_fk_relationship' in instance._prefetched_objects_cache:
+                # Use prefetched objects from cache (already loaded, no database query)
+                related_objects_list = list(instance._prefetched_objects_cache['reverse_fk_relationship'])
+                
+                # Find the object you need (e.g., active one, first one, etc.)
+                related_object = next((obj for obj in related_objects_list if obj.is_active), None)
+                if not related_object and related_objects_list:
+                    related_object = related_objects_list[0]
+            
+            # Extract nested data (already loaded via select_related in Prefetch)
+            related_field = None
+            nested_field = None
+            
+            if related_object and hasattr(related_object, 'nested_fk1') and related_object.nested_fk1:
+                nested_obj = related_object.nested_fk1
+                related_field = nested_obj.field_name if nested_obj.field_name else None
+                
+                # Access further nested objects (already loaded via select_related)
+                if hasattr(nested_obj, 'nested_fk2') and nested_obj.nested_fk2:
+                    nested_field = nested_obj.nested_fk2.field_name if nested_obj.nested_fk2.field_name else None
+            
+            return {
+                'uuid': str(instance.uuid),
+                'name': instance.name,
+                'related_field': related_field,
+                'nested_field': nested_field,
+                # ... other fields
+            }
+        else:
+            # It's already a dict, use parent implementation
+            return super().to_representation(instance)
+```
+
+**Key Rules for Reverse Foreign Key Access:**
+1. **Always use `Prefetch` with `select_related`** when prefetching reverse foreign keys with nested relationships
+2. **Access prefetched cache directly** using `_prefetched_objects_cache['relationship_name']`
+3. **NEVER use queryset methods** like `.all()`, `.first()`, `.filter()` in async contexts - they trigger database queries
+4. **Convert cache to list** before iterating: `list(instance._prefetched_objects_cache['relationship'])`
+5. **Nested objects are already loaded** via `select_related` in the `Prefetch` queryset, so accessing them is safe
+
+**Query Optimization Example:**
+```python
+# BAD: Causes N+1 queries (1 query per user for company_users, companies, groups)
+queryset = User.objects.all()
+# In serializer: company_user = user.company_users.first()  # N queries!
+
+# GOOD: Only 2 queries total (1 for users, 1 for all company_users with companies and groups)
+queryset = User.objects.select_related('role').prefetch_related(
+    Prefetch(
+        'company_users',
+        queryset=CompanyUser.objects.select_related('company', 'company__group')
+    )
+)
+# In serializer: Access from _prefetched_objects_cache - no additional queries!
+```
+
+**Query Count Comparison:**
+- **Without optimization**: 1 + 3N queries (e.g., 20 users = 61 queries)
+- **With optimization**: 2 queries (constant, regardless of N)
+
+### 13. Timestamp Management
+
+**Pattern:**
+- `created_at` - Auto-set on creation (`auto_now_add=True`)
+- `updated_at` - Manually set in repository update methods
+- Use `timezone.now()` from `django.utils.timezone`
+- Convert to ISO format in serialization: `.isoformat()`
+
+### 14. UUID Usage
+
+**Pattern:**
+- All models have `uuid` field as external identifier
+- Use UUID in URLs and API responses
+- Use `id` (integer) internally for relationships
+- Convert UUID to string: `str(model.uuid)`
+- Validate UUIDs in serializers with `UUIDField`
+
+### 15. Pagination Pattern
+
+**Standard Pagination Implementation:**
+All list endpoints should support pagination, search, and sorting using this consistent pattern.
+
+**Repository Pattern for Pagination:**
+```python
+@staticmethod
+@sync_to_async
+def getPaginated(page=1, page_size=20, search=None, sort_by=None):
+    """
+    Get paginated items with optional search and sorting
+    
+    Args:
+        page: Page number (1-indexed)
+        page_size: Number of items per page
+        search: Optional search term (case-insensitive partial match)
+        sort_by: Optional sort field in Django native format (e.g., "field", "-field")
+                 Default: -created_at (newest first)
+    
+    Returns:
+        tuple: (items_list, total_count)
+    """
+    offset = (page - 1) * page_size
+    queryset = ModelName.objects.select_related('foreign_key').all()
+    
+    # Apply search filter if provided (adjust field name as needed)
+    if search:
+        queryset = queryset.filter(name_field__icontains=search)
+    
+    # Apply sorting (default to -created_at if not provided)
+    order_by = sort_by if sort_by else '-created_at'
+    queryset = queryset.order_by(order_by)
+    
+    total_count = queryset.count()
+    items = list(queryset[offset:offset + page_size])
+    return items, total_count
+```
+
+**Service Pattern for Pagination:**
+```python
+@staticmethod
+async def get_paginated_items(page=1, page_size=20, search=None, sort=None):
+    """
+    Get paginated items with optional search and sorting
+    
+    Args:
+        page: Page number (1-indexed, default: 1)
+        page_size: Number of items per page (default: 20, max: 100)
+        search: Optional search term (case-insensitive partial match)
+        sort: Optional sort parameter in Django native format (e.g., "field", "-field")
+              Use "-" prefix for descending order
+              Default: -created_at
+    
+    Returns:
+        dict: {
+            'items': list of items,
+            'pagination': {
+                'page': current page,
+                'page_size': items per page,
+                'total_count': total number of items (after filters),
+                'total_pages': total number of pages,
+                'has_next': boolean,
+                'has_previous': boolean
+            }
+        }
+    """
+    # Validate page and page_size
+    page = max(1, int(page)) if page else 1
+    page_size = max(1, min(100, int(page_size))) if page_size else 20  # Limit to 100 per page
+    
+    # Clean search term (strip whitespace, None if empty)
+    search_term = search.strip() if search and isinstance(search, str) else None
+    search_term = search_term if search_term else None
+    
+    # Validate sort parameter (Django native format: "field" or "-field")
+    sort_by = None
+    if sort:
+        sort = sort.strip()
+        # Define allowed sort values for this model
+        allowed_sorts = ['field1', '-field1', 'field2', '-field2', 'created_at', '-created_at']
+        if sort not in allowed_sorts:
+            raise ValueError(f"Invalid sort parameter. Allowed values: {', '.join(allowed_sorts)}")
+        sort_by = sort
+    else:
+        # Default sort: created_at descending
+        sort_by = '-created_at'
+    
+    items, total_count = await ModelRepository.getPaginated(page, page_size, search=search_term, sort_by=sort_by)
+    
+    total_pages = (total_count + page_size - 1) // page_size if total_count > 0 else 0
+    
+    return {
+        'items': items,
+        'pagination': {
+            'page': page,
+            'page_size': page_size,
+            'total_count': total_count,
+            'total_pages': total_pages,
+            'has_next': page < total_pages,
+            'has_previous': page > 1
+        }
+    }
+```
+
+**View Pattern for Pagination:**
+```python
+@jwt_auth_required
+@role_required([UserRole.SUPERADMIN])  # Adjust role as needed
+@http_method_required(['GET'])
+async def list_items(request: HttpRequest):
+    """
+    Async view to get paginated list of items with optional search and sorting
+    
+    Query Parameters:
+        page: Page number (default: 1)
+        page_size: Number of items per page (default: 20, max: 100)
+        search: Optional search term (case-insensitive partial match)
+        sort: Optional sort parameter in Django native format (e.g., "field", "-field")
+              Use "-" prefix for descending order
+              Default: -created_at
+    """
+    try:
+        # Get pagination, search, and sort parameters from query string
+        page = request.GET.get('page', 1)
+        page_size = request.GET.get('page_size', 20)
+        search = request.GET.get('search', None)
+        sort = request.GET.get('sort', None)
+        
+        # Get paginated items with search and sorting
+        result = await ModelService.get_paginated_items(page=page, page_size=page_size, search=search, sort=sort)
+        
+        # Serialize items using ItemDataSerializer (use serializers, not manual serialization)
+        items_serializer = ItemDataSerializer(many=True)
+        items_data = items_serializer.to_representation(result['items'])
+        
+        # Prepare response data with pagination metadata
+        response_data = {
+            'items': items_data,
+            'pagination': result['pagination']
+        }
+        
+        # Validate response structure using ItemListDataSerializer
+        list_serializer = ItemListDataSerializer(data=response_data)
+        if not list_serializer.is_valid():
+            # This should not happen, but if structure is invalid, return error
+            return APIResponse.error(
+                message="Invalid response structure",
+                status_code=500
+            )
+        
+        # Use validated data from serializer
+        validated_data = list_serializer.validated_data
+        
+        return APIResponse.success(
+            data=validated_data,
+            message="Items retrieved successfully",
+            status_code=200
+        )
+    
+    except ValueError as e:
+        return APIResponse.error(
+            message=str(e),
+            status_code=400
+        )
+    except Exception as e:
+        return APIResponse.error(
+            message=str(e),
+            status_code=500,
+            exception=e
+        )
+```
+
+**Serializer Pattern for Pagination:**
+```python
+from rest_framework import serializers
+from common.serializers import PaginationDataSerializer
+
+class ItemDataSerializer(serializers.Serializer):
+    """Serializer for item data in response"""
+    uuid = serializers.CharField()
+    name = serializers.CharField()
+    # ... other fields
+    
+    def to_representation(self, instance):
+        """Convert model instance or dict to serializer representation"""
+        if hasattr(instance, 'uuid'):
+            # It's a model instance
+            return {
+                'uuid': str(instance.uuid),
+                'name': instance.name,
+                # ... map other fields
+            }
+        else:
+            # It's already a dict, use parent implementation
+            return super().to_representation(instance)
+
+class ItemListDataSerializer(serializers.Serializer):
+    """Serializer for item list data with pagination"""
+    items = ItemDataSerializer(many=True)
+    pagination = PaginationDataSerializer()  # Reusable from common.serializers
+
+# Note: Do NOT create ItemListResponseSerializer for list endpoints
+# The APIResponse utility handles the success/message/data wrapper
+# Only create ItemListDataSerializer for validating the data structure
+```
+
+**Key Serializer Usage Rules:**
+- **Always use serializers for serialization** - Never manually construct dicts
+- **For single items:** Use `ItemDataSerializer().to_representation(instance)`
+- **For lists:** Use `ItemDataSerializer(many=True).to_representation(items_list)`
+- **For list responses:** Always validate structure with `ItemListDataSerializer(data=response_data)`
+- **Use validated_data:** Return `list_serializer.validated_data` from the serializer
+- **Avoid helper functions:** Use serializer's `to_representation()` directly instead of custom `serialize_item()` functions
+
+**Key Conventions:**
+- **Query Parameters:**
+  - `page`: Page number (1-indexed, default: 1)
+  - `page_size`: Items per page (default: 20, max: 100)
+  - `search`: Optional search term (case-insensitive partial match on relevant fields)
+  - `sort`: Optional sort in Django native format (`"field"` for asc, `"-field"` for desc)
+  
+- **Default Behavior:**
+  - Default page: 1
+  - Default page_size: 20
+  - Default sort: `-created_at` (newest first)
+  - Search is optional and case-insensitive
+  
+- **Sort Format:**
+  - Use Django native format: `"field"` for ascending, `"-field"` for descending
+  - Examples: `"group_name"`, `"-group_name"`, `"created_at"`, `"-created_at"`
+  - Validate against allowed sort values in service layer
+  - Raise `ValueError` with allowed values if invalid
+  
+- **Pagination Metadata:**
+  - Always use `PaginationDataSerializer` from `common.serializers`
+  - Include: `page`, `page_size`, `total_count`, `total_pages`, `has_next`, `has_previous`
+  
+- **Response Structure:**
+  ```json
+  {
+    "success": true,
+    "message": "Items retrieved successfully",
+    "data": {
+      "items": [...],
+      "pagination": {
+        "page": 1,
+        "page_size": 20,
+        "total_count": 100,
+        "total_pages": 5,
+        "has_next": true,
+        "has_previous": false
+      }
+    }
+  }
+  ```
+  
+- **Error Handling:**
+  - Invalid sort parameter → 400 with list of allowed values
+  - Invalid page/page_size → Validated to safe defaults
+  - Search is optional and should not cause errors if empty
+
+**Implementation Checklist:**
+1. Add `getPaginated()` method to repository with `search` and `sort_by` parameters
+2. Add `get_paginated_items()` method to service with validation logic
+3. Update list view to read query parameters and call service
+4. Use `PaginationDataSerializer` from `common.serializers` in response serializer
+5. Define allowed sort values in service based on model fields
+6. Default to `-created_at` if no sort is provided
+
+## Project-Specific Patterns
+
+### 1. App Structure
+- `users` - User management, authentication, roles
+- `company` - Company, Group, CompanyUser models
+- `masters` - Master data (Countries, States)
+- `address` - Address management
+- `storage` - File storage management
+- `common` - Shared utilities and middleware
+
+### 2. Model Relationships
+- User → Role (direct relationship for superadmin)
+- User → CompanyUser → Company → Group
+- Company → Country, State (masters)
+- Address → Company, Country, State
+- All resources → Company (multi-tenancy)
+
+### 3. API Endpoints Structure
+- Base URL: `/api/v1/`
+- Pattern: `/api/v1/{app}/{resource}/`
+- Examples:
+  - `/api/v1/users/login/`
+  - `/api/v1/users/superadmin/login/`
+  - `/api/v1/company/{uuid}/update/`
+  - `/api/v1/address/`
+  - `/api/v1/masters/countries/`
+
+### 4. Settings Configuration
+- CORS enabled for `localhost:3000`
+- JWT authentication with 24-hour expiration
+- CSRF disabled for API endpoints
+- PostgreSQL database
+- drf-spectacular for API documentation
+
+## Code Generation Guidelines
+
+When creating new features, follow this order:
+
+1. **Create Models** in `models/model_name.py`
+   - Include standard fields (id, uuid, is_active, timestamps)
+   - Define relationships
+   - Export in `models/__init__.py`
+
+2. **Create Repository** in `repositories/model_repository.py`
+   - Implement CRUD operations with `@sync_to_async`
+   - Use `select_related()` for forward ForeignKey relationships
+   - Use `prefetch_related()` with `Prefetch` and `select_related()` for reverse ForeignKey relationships
+   - Access prefetched data from `_prefetched_objects_cache` in serializers (never use `.all()`, `.first()` in async contexts)
+   - Handle `DoesNotExist` gracefully
+
+3. **Create Service** in `services/model_service.py`
+   - Implement business logic
+   - Validate related objects
+   - Verify company ownership
+   - Raise `ValueError` for business rule violations
+
+4. **Create Serializers** in `serializers/model_serializer.py`
+   - Create, Update, Data (for single item response), ListData (for list endpoints) serializers
+   - Do NOT create ResponseSerializer or ListResponseSerializer - APIResponse handles the success/message/data wrapper
+   - Only create DataSerializer for serializing the actual data object(s)
+   - Define field validations
+
+5. **Create Views** in `views/model_view.py`
+   - Implement async view functions
+   - Use `@extend_schema` for documentation (if needed)
+   - Use `@jwt_auth_required` for protected endpoints
+   - Use `@role_required([...])` for role-based access control (if needed)
+   - **Always use `@http_method_required(['METHOD'])`** to validate HTTP methods
+   - Handle exceptions properly
+   - For single item responses: Use `ItemDataSerializer().to_representation(instance)`
+   - For list responses: Use `ItemDataSerializer(many=True).to_representation(items)` and validate with `ItemListDataSerializer`
+   - Always use serializers for serialization, avoid manual dict construction
+
+6. **Update URLs** in `urls.py`
+   - Add RESTful routes
+   - Order specific routes before generic patterns
+
+7. **Run Migrations**
+   - `python manage.py makemigrations`
+   - `python manage.py migrate`
+
+## Testing Considerations
+
+- All async functions should be tested with async test cases
+- Mock repositories in service tests
+- Mock services in view tests
+- Test authentication and authorization
+- Test multi-tenant isolation
+
+## Documentation
+
+- Use `@extend_schema` for all API endpoints
+- Include request/response schemas
+- Document all status codes
+- Add docstrings to all classes and methods
+- Use descriptive variable and function names

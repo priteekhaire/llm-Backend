@@ -30,7 +30,9 @@ class CompanyRepository:
     @sync_to_async
     def create(**kwargs):
         """Create a new company"""
-        return Company.objects.create(**kwargs)
+        company = Company.objects.create(**kwargs)
+        # Reload with select_related to ensure related objects are available in async context
+        return Company.objects.select_related('country', 'state', 'user', 'group').get(pk=company.pk)
     
     @staticmethod
     @sync_to_async
@@ -74,4 +76,35 @@ class CompanyRepository:
             return True
         except Company.DoesNotExist:
             return False
+    
+    @staticmethod
+    @sync_to_async
+    def getPaginated(page=1, page_size=20, search=None, sort_by=None):
+        """
+        Get paginated companies with optional search and sorting
+        
+        Args:
+            page: Page number (1-indexed)
+            page_size: Number of items per page
+            search: Optional search term (case-insensitive partial match on company_name)
+            sort_by: Optional sort field in Django native format (e.g., "company_name", "-company_name")
+                     Default: -created_at (newest first)
+        
+        Returns:
+            tuple: (companies_list, total_count)
+        """
+        offset = (page - 1) * page_size
+        queryset = Company.objects.select_related('country', 'state', 'user', 'group').all()
+        
+        # Apply search filter if provided
+        if search:
+            queryset = queryset.filter(company_name__icontains=search)
+        
+        # Apply sorting (default to -created_at if not provided)
+        order_by = sort_by if sort_by else '-created_at'
+        queryset = queryset.order_by(order_by)
+        
+        total_count = queryset.count()
+        companies = list(queryset[offset:offset + page_size])
+        return companies, total_count
 

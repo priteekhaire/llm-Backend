@@ -1,14 +1,10 @@
 import json
-from drf_spectacular.utils import extend_schema
 from django.http import HttpRequest
 from common.utils import APIResponse, jwt_auth_required
 from address.services import AddressBankService
 from address.serializers import (
     AddressBankCreateSerializer,
-    AddressBankUpdateSerializer,
-    AddressBankDetailResponseSerializer,
-    AddressBankListResponseSerializer,
-    AddressBankCreateResponseSerializer
+    AddressBankUpdateSerializer
 )
 
 
@@ -32,40 +28,6 @@ def serialize_address_bank(address_bank):
     }
 
 
-@extend_schema(
-    tags=['Address Bank'],
-    summary='Create address bank',
-    description='Create a new address bank for an address',
-    request=AddressBankCreateSerializer,
-    responses={
-        201: AddressBankCreateResponseSerializer,
-        400: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
 async def create_address_bank(request: HttpRequest, address_uuid: str):
     """
@@ -122,39 +84,6 @@ async def create_address_bank(request: HttpRequest, address_uuid: str):
         )
 
 
-@extend_schema(
-    tags=['Address Bank'],
-    summary='Get address bank detail',
-    description='Get address bank details by UUID',
-    responses={
-        200: AddressBankDetailResponseSerializer,
-        404: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
 async def get_address_bank_detail(request: HttpRequest, uuid: str):
     """
@@ -195,31 +124,6 @@ async def get_address_bank_detail(request: HttpRequest, uuid: str):
         )
 
 
-@extend_schema(
-    tags=['Address Bank'],
-    summary='List address banks',
-    description='Get list of all address banks for the company or by address UUID',
-    responses={
-        200: AddressBankListResponseSerializer,
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
 async def list_address_banks(request: HttpRequest):
     """
@@ -266,48 +170,6 @@ async def list_address_banks(request: HttpRequest):
         )
 
 
-@extend_schema(
-    tags=['Address Bank'],
-    summary='Update address bank',
-    description='Update address bank by UUID',
-    request=AddressBankUpdateSerializer,
-    responses={
-        200: AddressBankDetailResponseSerializer,
-        400: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        404: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
 async def update_address_bank(request: HttpRequest, uuid: str):
     """
@@ -370,54 +232,6 @@ async def update_address_bank(request: HttpRequest, uuid: str):
         )
 
 
-@extend_schema(
-    tags=['Address Bank'],
-    summary='Delete address bank',
-    description='Delete address bank by UUID',
-    responses={
-        200: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        400: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        404: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        401: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'}
-            }
-        },
-        500: {
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'message': {'type': 'string'},
-                'data': {'type': 'null'},
-                'stacktrace': {'type': 'string'}
-            }
-        }
-    }
-)
 @jwt_auth_required
 async def delete_address_bank(request: HttpRequest, uuid: str):
     """

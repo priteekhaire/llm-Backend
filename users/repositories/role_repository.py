@@ -87,4 +87,42 @@ class RoleRepository:
             return True
         except Role.DoesNotExist:
             return False
+    
+    @staticmethod
+    @sync_to_async
+    def getPaginated(page=1, page_size=20, search=None, sort_by=None):
+        """
+        Get paginated roles with optional search and sorting
+        
+        Args:
+            page: Page number (1-indexed)
+            page_size: Number of items per page
+            search: Optional search term (case-insensitive partial match on name, identifier)
+            sort_by: Optional sort field in Django native format (e.g., "name", "-created_at")
+                     Default: -created_at (newest first)
+        
+        Returns:
+            tuple: (roles_list, total_count)
+        """
+        offset = (page - 1) * page_size
+        queryset = Role.objects.all()
+        
+        # Exclude superadmin role from the list
+        queryset = queryset.exclude(identifier='superadmin')
+        
+        # Apply search filter if provided (search in name, identifier)
+        if search:
+            from django.db.models import Q
+            queryset = queryset.filter(
+                Q(name__icontains=search) |
+                Q(identifier__icontains=search)
+            )
+        
+        # Apply sorting (default to -created_at if not provided)
+        order_by = sort_by if sort_by else '-created_at'
+        queryset = queryset.order_by(order_by)
+        
+        total_count = queryset.count()
+        roles = list(queryset[offset:offset + page_size])
+        return roles, total_count
 
